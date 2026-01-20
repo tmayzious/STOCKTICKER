@@ -1,0 +1,180 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  TrendingUp, 
+  TrendingDown, 
+  Settings,
+  Zap,
+  ShieldAlert
+} from 'lucide-react';
+
+/**
+ * PURE TICKER WIDGET
+ * Focuses exclusively on the scrolling marquee for S&P 500, Metals, and Top Gainers.
+ */
+
+const MOCK_DATA = {
+  sp500: { symbol: 'S&P 500', price: 6861.09, change: -78.92, changePercent: -1.14 },
+  gold: { symbol: 'Gold Spot', price: 2642.50, change: 12.40, changePercent: 0.47 },
+  silver: { symbol: 'Silver Spot', price: 31.15, change: -0.22, changePercent: -0.70 },
+  gainers: [
+    { ticker: 'IBRX', price: 5.52, changePercent: 39.75 },
+    { ticker: 'NBY', price: 14.77, changePercent: 16.39 },
+    { ticker: 'AGX', price: 383.66, changePercent: 16.38 },
+    { ticker: 'RIOT', price: 19.24, changePercent: 16.11 },
+    { ticker: 'ASTS', price: 115.77, changePercent: 14.34 },
+    { ticker: 'FIGR', price: 73.91, changePercent: 13.78 },
+    { ticker: 'SMCI', price: 32.64, changePercent: 10.94 },
+    { ticker: 'MU', price: 362.75, changePercent: 7.76 },
+    { ticker: 'MRNA', price: 41.83, changePercent: 6.28 },
+    { ticker: 'GEV', price: 681.55, changePercent: 6.12 },
+    { ticker: 'PWR', price: 466.75, changePercent: 4.27 },
+    { ticker: 'PNC', price: 223.18, changePercent: 3.79 },
+  ]
+};
+
+const App = () => {
+  const [useLive, setUseLive] = useState(false);
+  const [apiKey, setApiKey] = useState('');
+  const [data, setData] = useState(MOCK_DATA);
+  const [showSettings, setShowSettings] = useState(false);
+
+  // Combine indices and movers into a single array for the marquee
+  const tickerItems = useMemo(() => {
+    const baseItems = [
+      { ...data.sp500, isIndex: true },
+      { ...data.gold, isIndex: true },
+      { ...data.silver, isIndex: true },
+      ...data.gainers
+    ];
+    // Duplicate for seamless looping
+    return [...baseItems, ...baseItems, ...baseItems];
+  }, [data]);
+
+  const fetchData = async () => {
+    if (!useLive || !apiKey) {
+      setData(MOCK_DATA);
+      return;
+    }
+
+    try {
+      const [spyRes, gldRes, slvRes, moversRes] = await Promise.all([
+        fetch(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers/SPY?apiKey=${apiKey}`),
+        fetch(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers/GLD?apiKey=${apiKey}`),
+        fetch(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers/SLV?apiKey=${apiKey}`),
+        fetch(`https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/gainers?apiKey=${apiKey}`)
+      ]);
+
+      const [spy, gld, slv, movers] = await Promise.all([
+        spyRes.json(), gldRes.json(), slvRes.json(), moversRes.json()
+      ]);
+
+      if (spy.status === 'OK') {
+        setData({
+          sp500: { symbol: 'S&P 500', price: spy.ticker.day.c, change: spy.ticker.todaysChange, changePercent: spy.ticker.todaysChangePerc },
+          gold: { symbol: 'Gold (GLD)', price: gld.ticker.day.c, change: gld.ticker.todaysChange, changePercent: gld.ticker.todaysChangePerc },
+          silver: { symbol: 'Silver (SLV)', price: slv.ticker.day.c, change: slv.ticker.todaysChange, changePercent: slv.ticker.todaysChangePerc },
+          gainers: movers.tickers.map(t => ({ ticker: t.ticker, price: t.day.c, changePercent: t.todaysChangePerc }))
+        });
+      }
+    } catch (err) {
+      console.error("Fetch failed", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+    const interval = setInterval(fetchData, 60000);
+    return () => clearInterval(interval);
+  }, [useLive, apiKey]);
+
+  return (
+    <div className="w-full bg-slate-950 font-sans text-slate-200">
+      <div className="relative group flex items-center h-12 bg-slate-900 border-y border-slate-800 overflow-hidden">
+        
+        {/* Hoverable Settings Trigger */}
+        <div className="absolute left-0 z-20 h-full flex items-center bg-slate-900 border-r border-slate-800 px-3 cursor-pointer group/btn"
+             onClick={() => setShowSettings(!showSettings)}>
+          <Settings size={16} className={`transition-transform duration-500 ${showSettings ? 'rotate-90 text-blue-400' : 'text-slate-500 group-hover/btn:text-slate-300'}`} />
+        </div>
+
+        {/* The Marquee */}
+        <div className="flex whitespace-nowrap animate-marquee hover:[animation-play-state:paused] cursor-default">
+          {tickerItems.map((item, idx) => (
+            <div 
+              key={`${item.ticker || item.symbol}-${idx}`} 
+              className="flex items-center px-8 border-r border-slate-800/40 h-12"
+            >
+              <div className="flex flex-col justify-center">
+                <div className="flex items-center gap-2">
+                  <span className={`font-black text-sm tracking-tight ${item.isIndex ? 'text-blue-400' : 'text-slate-100'}`}>
+                    {item.ticker || item.symbol}
+                  </span>
+                  <span className="text-xs font-medium text-slate-400">
+                    ${item.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className={`flex items-center text-[10px] font-bold uppercase tracking-tighter ${item.changePercent >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  {item.changePercent >= 0 ? <TrendingUp size={10} className="mr-1" /> : <TrendingDown size={10} className="mr-1" />}
+                  {Math.abs(item.changePercent).toFixed(2)}%
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Settings Overlay */}
+        {showSettings && (
+          <div className="absolute top-12 left-0 z-30 w-72 bg-slate-900 border border-slate-800 rounded-br-xl p-4 shadow-2xl animate-in slide-in-from-top-2 duration-200">
+            <div className="flex items-center gap-2 mb-4 text-blue-400">
+              <Zap size={14} fill="currentColor" />
+              <span className="text-xs font-bold uppercase tracking-widest">Ticker Settings</span>
+            </div>
+            
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-400">Live API Mode</span>
+                <button 
+                  onClick={() => setUseLive(!useLive)}
+                  className={`w-8 h-4 rounded-full transition-colors relative ${useLive ? 'bg-blue-600' : 'bg-slate-700'}`}
+                >
+                  <div className={`absolute top-0.5 w-3 h-3 bg-white rounded-full transition-transform ${useLive ? 'left-4.5' : 'left-0.5'}`} />
+                </button>
+              </div>
+              
+              <div className="space-y-1">
+                <label className="text-[10px] text-slate-500 font-bold uppercase">Polygon API Key</label>
+                <input 
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="Paste key..."
+                  className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs focus:outline-none focus:border-blue-500 text-slate-300"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-800">
+                <p className="text-[9px] text-slate-600 leading-tight">
+                  <ShieldAlert size={10} className="inline mr-1" />
+                  Live mode uses GLD, SLV, and SPY as real-time proxies.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Global CSS for the animation */}
+      <style dangerouslySetInnerHTML={{ __html: `
+        @keyframes marquee {
+          0% { transform: translateX(0); }
+          100% { transform: translateX(-33.33%); }
+        }
+        .animate-marquee {
+          animation: marquee 80s linear infinite;
+        }
+      `}} />
+    </div>
+  );
+};
+
+export default App;
